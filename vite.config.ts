@@ -31,6 +31,7 @@ export default defineConfig({
   }],
   build: {
     target: 'es2022',
+    rollupOptions: { input: { main: 'index.html', mountains: 'experiments/mountains/index.html' } },
     chunkSizeWarningLimit: 6000,
   },
   server: { host: true },
