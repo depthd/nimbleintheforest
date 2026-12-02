@@ -1,3 +1,4 @@
+import { routeModel, terrainContours, type CrossingPaths } from './route-model';
 import {mergeVertices} from 'three/addons/utils/BufferGeometryUtils.js';
 import { ledgeMountain } from './ledge-mountain';
 import { rangeVault } from './range-vault';
@@ -9,8 +10,13 @@ import { mineralPaint } from './mineral-paint';
 import { rangeSeed, stream } from './range-seed';
 import { originalRange, readRangeSettings, type RangeSettings } from './range-settings';
 import { rangeLayout, shapeRange } from './range-layout';
+import { addRangeShoulders } from './range-shoulders';
 import { refinePassageFaces, shapePassageMesh } from './passage-mesh';
+import { passageStrata } from './passage-strata';
 import { rangeGround } from './range-ground';
+import { galleryPlanes, galleryRoute, lineGallery } from './range-cave';
+import { hangRangeRope, type RangeRope } from './range-rope';
+import { createMountainRopeState, nearRope, stepMountainRope } from '../../src/world/mountains/rope';
 import { connectBanks, metres } from './range-bridge';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -240,10 +246,10 @@ async function start(){
     return;
   }
   const {source,upper,junction}=generateRockCore();
-  const surfaces=Object.fromEntries(Object.entries(junction.cut).map(([k,m])=>[k,subtract(m)]));
+  const surfaces=Object.fromEntries(Object.entries(junction.cut).map(([k,m])=>[k,subtract(m,undefined,form==='range'?galleryPlanes:undefined)]));
   const rawPositions=new Float32Array(source.heights.length*3),rawIndices:number[]=[];for(let k=0;k<source.heights.length;k++)rawPositions.set([source.x0+k%(source.n+1)*source.cell,source.heights[k],source.z0+Math.floor(k/(source.n+1))*source.cell],k*3);
   for(let z=0;z<source.n;z++)for(let x=0;x<source.n;x++){const a=z*(source.n+1)+x;rawIndices.push(a,a+source.n+1,a+1,a+1,a+source.n+1,a+source.n+2);}
-  const cave=interior({positions:rawPositions,indices:new Uint32Array(rawIndices)});
+  const cave=(form==='range'?lineGallery:interior)({positions:rawPositions,indices:new Uint32Array(rawIndices)});
   status.textContent = 'Снежный край и плато…';
   await frame();
   const rim = mountainRim(junction);
@@ -314,7 +320,7 @@ async function start(){
       const upperMesh =
         name === 'flank' || name === 'restored'
           ? mesh(raisedFlank(junction.cut[name],form==='range' || ground ? .0001 : 2), smooth, source)
-          : m.clone();
+          : form==='range' && data.cutTriangles ? mesh(junction.cut[name],m.material,grid) : m.clone();
       upperMesh.name = name;
       upperStone.add(upperMesh);
     }
@@ -382,6 +388,7 @@ async function start(){
         supported: parent ? (x, z, r) => supportedSite(tier, parent, x, z, r) : undefined,
       },
     );
+    if (form === 'range') addRangeShoulders(dressing, tier, tiers, rimAt);
     dressings.push(dressing);
     const rocks = new THREE.Group();
     const outcrops = mesh(dressing.rocks, cliffMaterial);
@@ -389,6 +396,7 @@ async function start(){
     rocks.add(outcrops, mesh(dressing.snow, snowTopMaterial));
     if(tier.passage)for(const o of rocks.children)if(o instanceof THREE.Mesh)o.geometry=refinePassageFaces(o.geometry);
     place(rocks, tier, groups.rocks);
+    if(tier.passage)rocks.add(passageStrata(tier.passage,tier.seed,cliffMaterial,snowTopMaterial));
     place(i === 0 ? baseStone : upperStone.clone(), tier, groups.stone);
     place(snowCover.clone(), tier, groups.snow);
     sites.push({
@@ -530,7 +538,35 @@ async function start(){
     const deck=mesh(bridge.collider,snowMaterial);deck.scale.setScalar(1/metres);extras.push(deck);
     for(const obj of bridge.group.children) if(obj instanceof THREE.Mesh && obj.name==='bank-sill') extras.push(obj);
   }
+  const surface=form==='range'?walkingSurface([groups.stone,groups.rocks,groups.cave,groups.snow],extras,ground?.floor):undefined;
+  const rope=surface?hangRangeRope(tiers,surface,groves.userData.trunks):undefined;
+  const gallery=form==='range'?galleryRoute(base,(x,z)=>sampleGrid(source,x,z).y):undefined;
+  if(rope){
+    scene.add(rope.group);
+    const mid=rope.lower.clone().lerp(rope.upper,.53);
+    const across=rope.upper.clone().sub(rope.lower).setY(0).normalize();
+    const tangent=new THREE.Vector3(-across.z,.22,across.x);
+    const eye=mid.clone().addScaledVector(tangent,Math.max(58,rope.upper.y-rope.lower.y)*.9).addScaledVector(across,-24);
+    views.rope={eye:eye.toArray(),target:mid.toArray(),fov:64};
+    views.ropeTop={eye:rope.exit.clone().add(new THREE.Vector3(0,13,0)).toArray(),
+      target:rope.lower.clone().add(new THREE.Vector3(0,12,0)).toArray(),fov:68};
+  }
+  if(gallery){
+    const toward=gallery.route[17], below=gallery.route[38];
+    views.entrance={eye:gallery.lower.clone().add(new THREE.Vector3(0,13,0)).toArray(),
+      target:below.clone().add(new THREE.Vector3(0,8,0)).toArray(),fov:57};
+    views.inside={eye:below.clone().add(new THREE.Vector3(0,9,0)).toArray(),
+      target:toward.clone().add(new THREE.Vector3(0,10,0)).toArray(),fov:63};
+  }
+  const bankRoute=bridge?[-2.2,...bridge.sections,bridge.span+2.2].map(d=>{
+    const p=bridge.point(d); return new THREE.Vector3(p.x,p.y,p.z).divideScalar(metres);
+  }):undefined;
+  const crossings={cave:gallery,rope,bridge:bankRoute?{route:bankRoute,lower:bankRoute[0],upper:bankRoute[bankRoute.length-1]}:undefined};
   function spawn(name:string):WalkStart{
+    if(gallery && name==='entrance')return {point:gallery.lower,aim:gallery.route[15]};
+    if(gallery && name==='inside')return {point:gallery.route[38],aim:gallery.route[25]};
+    if(rope && name==='rope')return {point:rope.approach,aim:rope.lower};
+    if(rope && name==='ropeTop')return {point:rope.exit,aim:rope.upper};
     if(form==='range' && name==='trail')return {point:new THREE.Vector3().fromArray(trailSpot(trailStation,0)),aim:new THREE.Vector3().fromArray(trailSpot(trailStation+15,0))};
     if(vault && name==='roof')return {point:vault.route[17],aim:vault.route[22]};
     if(vault && (name==='range'||name==='passage'||name==='vault'))return {point:vault.passage[0],aim:vault.passage[1]};
@@ -546,14 +582,29 @@ async function start(){
   }
   const countLabel=['','1 массив','2 массива','3 массива','4 массива'][Number(settings.count)];
   activate(views,outlinePoints,axis,extras,spawn,(form==='range'?countLabel:forms[form])+(bridge?' · мост '+Math.round(bridge.span)+' м':''),
-    {bridge,ascentSample,source,upper,junction,surfaces,cave,dressing,dressings,tiers,snow,vault,peak,settings,groundAt:ground?.floor},passageBounds);
+    {crossings,bridge,ascentSample,source,upper,junction,surfaces,cave,dressing,dressings,tiers,snow,vault,peak,settings,groundAt:ground?.floor},passageBounds,surface,rope);
 
   function activate(views:Record<string,View>,outlinePoints:THREE.Vector3[],axis:THREE.Vector3,extras:THREE.Mesh[],
-    spawn:(name:string)=>WalkStart,label:string,diagnostics:Record<string,unknown>,passageBounds:THREE.Vector3[]=[]){
-  let activeView='range';
+    spawn:(name:string)=>WalkStart,label:string,diagnostics:Record<string,unknown>,passageBounds:THREE.Vector3[]=[],
+    surface?:ReturnType<typeof walkingSurface>,rope?:RangeRope){
+  let activeView='range', planFromAbove=false;
+  let model:ReturnType<typeof routeModel>|undefined;
+  const modelBounds:THREE.Vector3[]=[];
+  let trackBounds:THREE.Vector3[]=[];
+  const contours=form==='range'?terrainContours([groups.stone,groups.rocks,groups.snow]):undefined;
+  if(form==='range' && tiers[0].passage){
+    views.model={eye:[],target:[],fov:36};
+    const home=[tiers[0]];
+    for(let i=0;i<home.length;i++)home.push(...tiers.filter(t=>t.parent===home[i].name));
+    for(const tier of home)for(let i=0;i<90;i++){
+      const rim=rimAt(i*Math.PI/45), w=worldPlan(tier,rim.x*1.12,rim.z*1.12);
+      modelBounds.push(new THREE.Vector3(w.x,tier.y,w.z),new THREE.Vector3(w.x,tier.y+tier.rise*(rim.y+12),w.z));
+    }
+  }
   function frameRange(){
     if(passageBounds.length)fit(views.ascent,new THREE.Vector3(0,1,.17),passageBounds);
     fit(views.range,axis);
+    if(views.model)fit(views.model,planFromAbove?new THREE.Vector3(0,1,.001):new THREE.Vector3(-.72,1.18,1.04),modelBounds.concat(trackBounds));
     if(adjusted)fit(views.top,new THREE.Vector3(0,1,.001));
   }
   function fit(view:View,direction:THREE.Vector3,points=outlinePoints){
@@ -584,7 +635,13 @@ async function start(){
     if(!views[button.dataset.view!])button.hidden=true;
   }
   const walkingButton=document.querySelector<HTMLButtonElement>('#walk')!;
-  let walking=false, contact:ReturnType<typeof walkingSurface>|undefined, pitch=0, yaw=0, dragging=false;
+  let walking=false, contact=surface, pitch=0, yaw=0, dragging=false;
+  let grip=createMountainRopeState(), falling=false, fallSpeed=0, interact=false;
+  const overviewStatus='Сид '+rangeSeed+' · '+label;
+  function showHint(hint:string){
+    const value=hint||overviewStatus;
+    if(status.textContent!==value)status.textContent=value;
+  }
   const foot=new THREE.Vector3(), forward=new THREE.Vector3();
   function lookFromFoot(){
     camera.position.copy(foot);camera.position.y+=contact!.eye;
@@ -595,7 +652,8 @@ async function start(){
     if(!walking)return;
     walking=false;controls.enabled=true;walkingButton.setAttribute('aria-pressed','false');
     renderer.domElement.style.cursor='';walkingButton.textContent='Пешком';
-    keys.clear();controls.update();
+    keys.clear();grip=createMountainRopeState();falling=false;fallSpeed=0;interact=false;
+    showHint('');controls.update();
   }
   function startWalk(){
     if(walking){endWalk();return;}
@@ -607,6 +665,9 @@ async function start(){
     document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed','false'));
     walkingButton.setAttribute('aria-pressed','true');walkingButton.textContent='Выйти из прогулки';
     walkingButton.blur();renderer.domElement.style.cursor='grab';lookFromFoot();draw();
+    if(rope && (activeView==='rope'||activeView==='ropeTop'))showHint('Подойдите к канату · E — взяться · W/S — подъём и спуск');
+    if(activeView==='entrance' && form==='range')showHint('WASD · идите по светлому полу галереи до выхода на тропу');
+    if(activeView==='bridge')showHint('W · перейдите по настилу на противоположный берег');
   }
   walkingButton.onclick=startWalk;
   renderer.domElement.addEventListener('pointerdown',e=>{if(walking){dragging=true;renderer.domElement.setPointerCapture(e.pointerId);}});
@@ -616,28 +677,60 @@ async function start(){
   });
   renderer.domElement.addEventListener('pointerup',()=>dragging=false);
   let changingCamera=false;
-  function draw(){if(!changingCamera)renderer.render(scene,camera);}
+  function draw(){if(!changingCamera){const showModel=activeView==='model' && !walking;if(contours)contours.value=Number(showModel);renderer.render(scene,camera);model?.setVisible(showModel);model?.draw();}}
   function view(name:string){changingCamera=true;endWalk();activeView=name;const v=views[name];camera.position.fromArray(v.eye);controls.target.fromArray(v.target);camera.fov=v.fov||45;camera.updateProjectionMatrix();controls.update();changingCamera=false;draw();document.querySelectorAll<HTMLButtonElement>('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===name)));}
   controls.addEventListener('change',draw);document.querySelectorAll<HTMLButtonElement>('[data-view]').forEach(b=>b.onclick=()=>view(b.dataset.view!));
   document.querySelector<HTMLInputElement>('#snow')!.onchange=e=>{groups.snow.visible=(e.target as HTMLInputElement).checked;renderer.shadowMap.needsUpdate=true;draw();};document.querySelector<HTMLInputElement>('#rocks')!.onchange=e=>{groups.rocks.visible=(e.target as HTMLInputElement).checked;renderer.shadowMap.needsUpdate=true;draw();};
-  const keys=new Set<string>();window.addEventListener('keydown',e=>{if((e.target as HTMLElement).matches('input,button,select'))return;if(walking&&e.code==='Escape'){endWalk();return;}if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','ShiftLeft','ShiftRight'].includes(e.code)){keys.add(e.code);e.preventDefault();}});window.addEventListener('keyup',e=>keys.delete(e.code));window.addEventListener('blur',()=>keys.clear());
-  let previous=performance.now();function tick(now:number){const dt=Math.min(.05,(now-previous)/1000);previous=now;if(walking && keys.size){
+  const keys=new Set<string>();window.addEventListener('keydown',e=>{if((e.target as HTMLElement).matches('input,button,select'))return;if(walking&&e.code==='Escape'){endWalk();return;}if(walking&&e.code==='KeyE'&&!e.repeat)interact=true;if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','ShiftLeft','ShiftRight'].includes(e.code)){keys.add(e.code);e.preventDefault();}});window.addEventListener('keyup',e=>keys.delete(e.code));window.addEventListener('blur',()=>{keys.clear();interact=false;});
+  let previous=performance.now();function tick(now:number){const dt=Math.min(.05,(now-previous)/1000);previous=now;if(walking && (keys.size||interact||falling||grip.attached)){
     const rotate=Number(keys.has('ArrowLeft'))-Number(keys.has('ArrowRight'));
     const tilt=Number(keys.has('ArrowUp'))-Number(keys.has('ArrowDown'));
     yaw+=rotate*dt*1.65;pitch=THREE.MathUtils.clamp(pitch+tilt*dt,-1.36,1.36);
     const ahead=Number(keys.has('KeyW'))-Number(keys.has('KeyS')),side=Number(keys.has('KeyD'))-Number(keys.has('KeyA'));
     const distance=dt*(keys.has('ShiftLeft')||keys.has('ShiftRight')?5.0:3.1)/metres/Math.max(1,Math.hypot(ahead,side));
     const dx=distance*(-ahead*Math.sin(yaw)+side*Math.cos(yaw)),dz=distance*(-ahead*Math.cos(yaw)-side*Math.sin(yaw));
-    if((dx||dz)&&!contact!.move(foot,dx,dz)){if(!contact!.move(foot,dx,0))contact!.move(foot,0,dz);}
+    let onLine=false;
+    if(rope && (interact||grip.attached)){
+      const local=rope.group.worldToLocal(foot.clone()), previous=grip.attached;
+      const result=stepMountainRope(rope.rope,grip,local,{interact,climb:ahead},dt);
+      grip=result.state;onLine=grip.attached||previous;
+      if(grip.attached){
+        local.add(result.displacement);foot.copy(rope.toWorld(local));
+        falling=false;fallSpeed=0;
+        showHint(result.hint);
+      }else if(previous){
+        const y=contact!.floor(foot.x,foot.z,foot.y);
+        if(y!==undefined)foot.y=y;
+        else {falling=true;fallSpeed=0;}
+        showHint(result.hint);
+      }
+    }
+    interact=false;
+    if(falling){
+      fallSpeed+=9.81*dt/metres;
+      const next=foot.y-fallSpeed*dt;
+      const support=contact!.below(foot.x,foot.z,foot.y+.01,next-.02);
+      if(support!==undefined){foot.y=support;falling=false;fallSpeed=0;}
+      else foot.y=next;
+    }else if(!onLine && (dx||dz)){
+      if(!contact!.move(foot,dx,dz) && !contact!.move(foot,dx,0))contact!.move(foot,0,dz);
+      if(rope && nearRope(rope.rope,rope.group.worldToLocal(foot.clone())))showHint('E · взяться за канат');
+      else if(status.textContent==='E · взяться за канат')showHint('');
+    }
     lookFromFoot();draw();
   }else if(keys.size){const forward=new THREE.Vector3();camera.getWorldDirection(forward);const right=new THREE.Vector3().crossVectors(forward,camera.up).normalize(),move=new THREE.Vector3();if(keys.has('KeyW'))move.add(forward);if(keys.has('KeyS'))move.sub(forward);if(keys.has('KeyD'))move.add(right);if(keys.has('KeyA'))move.sub(right);if(keys.has('KeyE'))move.y++;if(keys.has('KeyQ'))move.y--;move.multiplyScalar(dt*(keys.has('ShiftLeft')?100:25));camera.position.add(move);controls.target.add(move);controls.update();draw();}requestAnimationFrame(tick);}requestAnimationFrame(tick);
-  window.addEventListener('resize',()=>{renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();frameRange();if(!walking && (activeView==='range'||(activeView==='ascent' && passageBounds.length)||(adjusted && activeView==='top')))view(activeView);else draw();});
+  window.addEventListener('resize',()=>{renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();frameRange();if(!walking && (activeView==='range'||activeView==='model'||(activeView==='ascent' && passageBounds.length)||(adjusted && activeView==='top')))view(activeView);else draw();});
+  if(views.model){
+    model=routeModel(tiers[0],(diagnostics.crossings??{}) as CrossingPaths,camera,
+      (top,points)=>{planFromAbove=top;trackBounds=points;frameRange();view('model');},
+      name=>{view(name);startWalk();});
+  }
   const initialView=new URLSearchParams(location.search).get('view');
   renderer.shadowMap.needsUpdate=true;
   view(initialView && Object.hasOwn(views,initialView)?initialView:'range');
   status.textContent='Сид '+rangeSeed+' · '+label;
   (window as any).__mountain={...diagnostics,ready:true,rangeSeed,form,startWalk,endWalk,foot,walkSurface:()=>contact,
-    renderer,scene,camera,controls,groups,view,views,state:()=>({view:activeView,exposure:renderer.toneMappingExposure,
+    renderer,scene,camera,controls,groups,view,views,state:()=>({view:activeView,ropeAttached:grip.attached,falling,walking,exposure:renderer.toneMappingExposure,
     fill:fill.intensity,snow:groups.snow.visible,rocks:groups.rocks.visible,snowStats:(diagnostics.snow as typeof snow|undefined)?.stats})};
   }
 }

@@ -15,6 +15,10 @@ function placeEntrance(child:Tier,parent:Tier,preferred:Point,roof:(x:number,z:n
     const s=ascentSample(-285+i*11);
     return [-.30,0,.30].map(side=>worldPlan(parent,s.x,s.z+side*s.w));
   }).flat();
+  const crown=Array.from({length:24},(_,i)=>{
+    const angle=i*Math.PI/12;
+    return {x:244*Math.cos(angle),z:168*Math.sin(angle)};
+  });
   function clearance(){
     let margin=Infinity;
     for(const s of runway){
@@ -33,6 +37,12 @@ function placeEntrance(child:Tier,parent:Tier,preferred:Point,roof:(x:number,z:n
         margin=Math.min(margin,Math.abs(q.z-floor.z)-floor.w-5);
       }
     }
+    // A projecting cornice is fine, but the upper crag needs a supporting
+    // face beneath it. A clear runway alone can leave a whole flank in air.
+    for(const p of crown){
+      const w=worldPlan(child,p.x,p.z), q=localPlan(parent,w.x,w.z);
+      margin=Math.min(margin,(1.04-plateauRadius(q.x,q.z))*150);
+    }
     for(const w of mainTrail){
       const q=localPlan(child,w.x,w.z);
       margin=Math.min(margin,(plateauRadius(q.x,q.z)-1.45)*120*child.width/parent.width);
@@ -43,8 +53,8 @@ function placeEntrance(child:Tier,parent:Tier,preferred:Point,roof:(x:number,z:n
   Object.assign(child,worldPlan(parent,preferred.x,preferred.z));
   let best=clearance(), pose={x:child.x,z:child.z,yaw};
   const rng=stream('terrace entrance '+child.seed);
-  for(let i=0;i<160 && best<4;i++){
-    Object.assign(child,worldPlan(parent,rng.float(63,153),rng.float(-98,98)));
+  for(let i=0;i<240 && best<4;i++){
+    Object.assign(child,worldPlan(parent,rng.float(43,149),rng.float(-116,116)));
     child.yaw=yaw+rng.float(-Math.PI,Math.PI);
     const score=clearance();
     if(score>best){best=score;pose={x:child.x,z:child.z,yaw:child.yaw};}
@@ -99,6 +109,11 @@ export function rangeLayout(original:Tier[], settings:RangeSettings, roof:(x:num
   const count=Number(settings.count), automatic=settings.layers==='auto';
   if(count===2 && automatic && settings.shape==='original' && settings.height==='original')return original;
   const roots:Tier[]=[], tiers:Tier[]=[];
+  const variedShape=settings.shape==='mixed', variedHeight=settings.height==='mixed';
+  const crossSection=stream('range cross section').next();
+  // The bridge reaches both root snowfields. Vary their common elevation
+  // over the range of seeds, with a much smaller step between its two ends.
+  const bankHeight=stream('terrace heights').float(.78,1.52);
   const referenceRoots=original.filter(t=>!t.parent);
   function lip(t:Tier, dx:number, dz:number){
     let best=-Infinity, point={x:0,z:0};
@@ -110,18 +125,22 @@ export function rangeLayout(original:Tier[], settings:RangeSettings, roof:(x:num
   }
   for(let i=0;i<count;i++){
     const rng=stream('massif '+i);
-    const aspect=settings.shape==='mixed'?stream('massif aspect '+i).float(.68,1.40):
+    const aspect=settings.shape==='mixed'?stream('massif aspect '+i).float(.72,1.37):
       {original:1,long:.70,broad:1.36}[settings.shape];
-    const height=settings.height==='mixed'?stream('massif height '+i).float(.65,1.50):
+    const height=settings.height==='mixed'?(i<2?bankHeight:stream('massif height '+i).float(.74,1.54)):
       {original:1,low:.68,high:1.44}[settings.height];
     const template=referenceRoots[i];
     const root:Tier=template?{...template}:{
       name:'massif-'+(i+1), x:0,y:0,z:0,yaw:rng.float(-Math.PI,Math.PI),
       width:rng.float(1.28,1.72),rise:rng.float(.80,1.14),seed:rng.int(0,0x7fffffff)
     };
+    if(variedShape){
+      const size=stream('massif width '+i);
+      root.width=i===0?size.float(1.70,2.14):size.float(1.28,1.75);
+    }
     root.depth=root.width*aspect;
-    root.rise*=height;
-    if(i===1 && aspect!==1){
+    root.rise=variedHeight && i<2?height+(i===1?rng.float(-.06,.06):0):root.rise*height;
+    if(i===1){
       // Carry the original gap and lateral offset to the newly shaped banks.
       const side=Math.sign(root.z), a=lip(referenceRoots[0],0,side), b=lip(template,0,-side);
       const c=lip(roots[0],0,side), d=lip(root,0,-side);
@@ -147,22 +166,32 @@ export function rangeLayout(original:Tier[], settings:RangeSettings, roof:(x:num
       if(!child)break;
       chain.push(child);source=child;
     }
-    const levels=automatic?(template?1+chain.length:rng.int(1,3)):Number(settings.layers);
+    // A high chain can stand above either bank. Across the gorge the
+    // lower shoulder can be a single shelf or have its own stepped crest.
+    let levels=Number(settings.layers);
+    if(automatic){
+      if((variedShape || variedHeight) && i<2){
+        levels=i===0?(crossSection<.70?3:2):(crossSection>=.70?3:crossSection<.40?2:1);
+      } else levels=template?1+chain.length:rng.int(1,3);
+    }
     let parent=root;
     for(let j=1;j<levels;j++){
       const child=chain[j-1], sourceParent=j===1?template:chain[j-2];
       const shape=stream(root.name+' terrace '+j);
-      const offset=child?localPlan(sourceParent,child.x,child.z):{x:shape.float(70,99),z:shape.float(20,40)};
+      const offset=variedShape?{x:shape.float(52,137),z:shape.float(-98,98)}:
+        child?localPlan(sourceParent,child.x,child.z):{x:shape.float(70,99),z:shape.float(20,40)};
       // Four terraces need wider intermediate shelves to carry the next ascent.
-      const fraction=levels===4?shape.float(.51,.56):child?child.width/sourceParent.width:shape.float(.46,.54);
+      const fraction=levels===4?shape.float(.51,.56):variedShape?shape.float(.40,.58):
+        child?child.width/sourceParent.width:shape.float(.46,.54);
       const width=parent.width*fraction;
       const center=worldPlan(parent,offset.x*(levels===4?.75:1),offset.z*(levels===4?.75:1));
       const nominalRise=child && levels!==4?child.rise:width*shape.float(.97,1.21);
+      const terraceDepth=variedShape?width*(aspect*.45+shape.float(.67,1.43)*.55):width*aspect;
+      const rise=variedHeight?width*shape.float(.69,1.15):Math.min(nominalRise*height,Math.max(nominalRise,width*1.48));
       const tier:Tier={
         name:child?.name??(i===0 && j===2?'summit':root.name+'-'+j),parent:parent.name,...center,y:0,
-        yaw:parent.yaw+(child?child.yaw-sourceParent.yaw:shape.float(-1.25,1.25)),
-        width,depth:width*aspect,seed:child?.seed??shape.int(0,0x7fffffff),
-        rise:Math.min(nominalRise*height,Math.max(nominalRise,width*1.48)),
+        yaw:parent.yaw+(variedShape?shape.float(-Math.PI,Math.PI):child?child.yaw-sourceParent.yaw:shape.float(-1.25,1.25)),
+        width,depth:terraceDepth,seed:child?.seed??shape.int(0,0x7fffffff),rise,
       };
       seatOnParent(tier,parent,roof);
       tiers.push(tier);parent=tier;

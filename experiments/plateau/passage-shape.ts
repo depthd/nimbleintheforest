@@ -25,34 +25,23 @@ const clamp=(x:number)=>Math.min(1,Math.max(0,x));
 
 export function passageShape(seed:number, width:number, depth:number, rise:number){
   const rng=new Rng(seed ^ 0x622a9f);
-  const hand=rng.chance(.5)?1:-1;
-  const turns=rng.int(2,4), weights=Array.from({length:turns+1},()=>rng.float(.58,1.85));
-  const total=weights.reduce((a,b)=>a+b,0), bends:Knot[]=[{x:0,v:rng.float(-67,-36)}];
-  let t=0;
-  for(let i=0;i<turns;i++){
-    t+=weights[i]/total;
-    bends.push({x:t,v:-27+hand*(i%2?-1:1)*rng.float(26,68)});
+  const run=ascent.end-ascent.start;
+  const throat=rng.float(.31,.41), pocket=throat+rng.float(.15,.21);
+  const lip=rng.float(.84,.91);
+  const entranceZ=rng.float(-88,-56), noseZ=rng.float(-34,-8);
+  const pocketZ=noseZ-rng.float(32,59), exitZ=pocketZ+rng.float(53,91);
+  const center=curve([{x:0,v:entranceZ},{x:throat-.15,v:entranceZ-rng.float(1,11)},
+    {x:throat,v:noseZ},{x:pocket,v:pocketZ},{x:lip,v:exitZ},{x:1,v:exitZ+rng.float(1,7)}]);
+  // The left bank breaks off behind its nose. Across from it the opposing
+  // wall continues uphill, making the recessed shelf visibly one-sided.
+  const leftWidth=curve([{x:0,v:rng.float(52,69)},{x:throat,v:rng.float(19,26)},
+    {x:pocket,v:rng.float(48,65)},{x:lip,v:rng.float(23,36)},{x:1,v:rng.float(48,62)}]);
+  const rightWidth=curve([{x:0,v:rng.float(51,74)},{x:throat+.035,v:rng.float(15,21)},
+    {x:pocket,v:rng.float(31,43)},{x:lip-.04,v:rng.float(19,31)},{x:1,v:rng.float(50,73)}]);
+  function breadth(f:number, nominal:number){
+    const slope=(center(f+.01)-center(f-.01))*depth/(.02*run*width);
+    return Math.max(nominal,Math.min(shoulder*.77,8*Math.hypot(1,slope)/depth));
   }
-  bends.push({x:1,v:-50});
-  // Some routes traverse one side of a headland before the next turn.
-  // Two stations at the same offset form a straight with a varying length.
-  const landmarks=new Rng(seed ^ 0x67e51);
-  if(landmarks.chance(.62)){
-    const i=landmarks.int(1,bends.length-2),a=bends[i],b=bends[i+1];
-    bends.splice(i+1,0,{x:a.x+(b.x-a.x)*landmarks.float(.25,.50),v:a.v});
-  }
-  const center=curve(bends);
-  const pinch=rng.float(.18,.41), bench=rng.float(.48,.71);
-  const narrow=Math.max(rng.float(15,22),4.6/Math.min(width,depth));
-  const widthProfile=curve([{x:0,v:rng.float(25,42)},{x:pinch,v:narrow},
-    {x:bench,v:rng.float(39,53)},{x:rng.float(.76,.86),v:rng.float(17,29)},{x:1,v:rng.float(23,35)}]);
-  const reverseWidth=landmarks.chance(.5);
-  const breadth=(f:number)=>{
-    // Stations are sliced in x. At an oblique bend the usable width is
-    // perpendicular to travel, especially important on small upper terraces.
-    const slope=(center(f+.01)-center(f-.01))*depth/(.02*(ascent.end-ascent.start)*width);
-    return Math.max(widthProfile(reverseWidth?1-f:f),Math.min(shoulder*.77,5*Math.hypot(1,slope)/depth));
-  };
   // Unequal headlands on the two flanks change the whole terrace outline.
   function flank(){
     return curve([{x:xmin,v:0},{x:rng.float(-307,-250),v:rng.float(-18,20)},
@@ -64,16 +53,12 @@ export function passageShape(seed:number, width:number, depth:number, rise:numbe
 
   // Integrate grades in horizontal metres, including a short dip and a
   // near-level landing. Solve for the steeper stretches at this tier's scale.
-  const run=ascent.end-ascent.start, dip=rng.float(.30,.55), dipLength=rng.float(.09,.145);
-  const grades=curve([{x:0,v:.14},{x:.10,v:.84},{x:dip-.095,v:1.15},{x:dip,v:-.36},
-    {x:dip+dipLength,v:-.23},{x:dip+dipLength+.065,v:.92},{x:.82,v:1.13},{x:.93,v:.47},{x:1,v:.19}]);
-  const maxGrade=.83*width/rise;
-  const shelf=landmarks.float(.75,.84), shelfEnd=shelf+landmarks.float(.04,.08);
-  const efforts=Array.from({length:run},(_,i)=>{
-    const f=(i+.5)/run;
-    const flat=smoothstep(shelf-.025,shelf,f)*(1-smoothstep(shelfEnd,shelfEnd+.025,f));
-    return grades(f)*(1-flat);
-  });
+  const grades=curve([{x:0,v:.14},{x:.12,v:.58},{x:throat-.045,v:1.04},
+    {x:throat+.035,v:.80},{x:pocket-.055,v:.10},{x:pocket,v:-.08},
+    {x:pocket+.038,v:.06},{x:pocket+.12,v:1.13},
+    {x:.86,v:1.08},{x:.95,v:.43},{x:1,v:.17}]);
+  const maxGrade=.85*width/rise;
+  const efforts=Array.from({length:run},(_,i)=>grades((i+.5)/run));
   // At the mouth the old solid grades into the apron. Preserve that contact
   // before gaining height where there is a continuous rock floor to carry it.
   const approach=efforts.map((_,i)=>({
@@ -105,12 +90,16 @@ export function passageShape(seed:number, width:number, depth:number, rise:numbe
   const rows=Array.from({length:xmax-xmin+1},(_,i)=>{
     const x=xmin+i, s=ascentSample(x), f=clamp((x-ascent.start)/run);
     const blend=smoothstep(xmin,ascent.start,x)*(1-smoothstep(ascent.end,ascent.end+78,x));
-    const z=s.z+(center(f)-s.z)*blend, w=s.w+(breadth(f)-s.w)*blend;
-    const l=z-w, r=z+w;
+    const z=s.z+(center(f)-s.z)*blend;
+    const l=z-s.w-(breadth(f,leftWidth(f))-s.w)*blend;
+    const r=z+s.w+(breadth(f,rightWidth(f))-s.w)*blend;
     const low=Math.min(-shoulder+leftFlank(x),l-32),high=Math.max(shoulder+rightFlank(x),r+32);
     const y=heights[Math.round(f*run)]*heightScale;
-    return {original:[-boundary,-shoulder,s.z-s.w,s.z+s.w,shoulder,boundary],
-      target:[-boundary,low,l,r,high,boundary],floor:s.y,lift:(y-s.y)*blend};
+    // Crossfall follows the bedding of the projecting slab and dwindles at
+    // both contacts with the unmodified outside snow. Store it per section.
+    const cant=-Math.min(.19,.125*depth/rise)*smoothstep(.15,.31,f)*(1-smoothstep(.82,1,f));
+    return {original:[-boundary,-shoulder,s.z-s.w,s.z,s.z+s.w,shoulder,boundary],
+      target:[-boundary,low,l,z,r,high,boundary],floor:s.y,lift:(y-s.y)*blend,cant};
   });
   function section(x:number){
     const i=Math.max(0,Math.min(rows.length-2,Math.floor(x-xmin)));
@@ -120,7 +109,7 @@ export function passageShape(seed:number, width:number, depth:number, rise:numbe
     if(x<=xmin || x>=xmax || Math.abs(z)>=boundary)return z;
     const {a,b,f}=section(x), src=inverse?'target':'original', dst=inverse?'original':'target';
     let prev=-boundary, mapped=-boundary;
-    for(let j=1;j<6;j++){
+    for(let j=1;j<a[src].length;j++){
       const next=a[src][j]+f*(b[src][j]-a[src][j]);
       const to=a[dst][j]+f*(b[dst][j]-a[dst][j]);
       if(z<=next)return mapped+(to-mapped)*(z-prev)/(next-prev);
@@ -133,15 +122,22 @@ export function passageShape(seed:number, width:number, depth:number, rise:numbe
     const {a,b,f}=section(x);
     const floor=a.floor+f*(b.floor-a.floor), lift=a.lift+f*(b.lift-a.lift);
     const left=a.original[2]+f*(b.original[2]-a.original[2]);
-    const right=a.original[3]+f*(b.original[3]-a.original[3]);
+    const middle=a.original[3]+f*(b.original[3]-a.original[3]);
+    const right=a.original[4]+f*(b.original[4]-a.original[4]);
     const bank=1-smoothstep(0,36,Math.max(left-z,z-right));
     const contact=y<floor?y/Math.max(.00001,floor):(103-y)/Math.max(.00001,103-floor);
-    return y+lift*bank*Math.min(1,contact);
+    const side=z<middle?2:4, span=a.target[side]-a.target[3]+f*(b.target[side]-b.target[3]-a.target[side]+a.target[3]);
+    const offset=Math.min(1,Math.abs((z-middle)/((side===2?left:right)-middle)))*span;
+    const cant=a.cant+f*(b.cant-a.cant);
+    return y+(lift+offset*cant)*bank*Math.min(1,contact);
   }
   function route(x:number){
     const s=ascentSample(x), l=lateral(x,s.z-s.w),r=lateral(x,s.z+s.w);
-    return {x,z:(l+r)/2,y:elevation(x,s.y,s.z),w:(r-l)/2};
+    return {x,z:lateral(x,s.z),y:elevation(x,s.y,s.z),w:(r-l)/2,left:l,right:r};
   }
-  return {lateral,elevation,route,benchX:ascent.start+(reverseWidth?1-bench:bench)*run};
+  const station=(f:number)=>ascent.start+run*f;
+  const stations={apron:ascent.start-12,throat:station(throat),pocket:station(pocket),climb:station(lip-.10),plateau:ascent.end+16};
+  const floorAt=(x:number,z:number)=>elevation(x,ascentSample(x).y,lateral(x,z,true));
+  return {lateral,elevation,route,floorAt,stations,benchX:stations.pocket};
 }
 export type PassageShape=ReturnType<typeof passageShape>;

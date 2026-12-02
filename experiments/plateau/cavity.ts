@@ -37,15 +37,15 @@ for(let i=0;i<section.length;i++) {
  const a=section[i], b=section[(i+1)%section.length], dz=b.z-a.z, dy=b.y-a.y;
  planes.push(plane(0,-dz,dy,-dy*a.z+dz*a.y));
 }
-export function subtract(mesh: MeshData, colors?: number[]) {
+export function subtract(mesh: MeshData, colors?: number[], volume: readonly Plane[] = planes) {
  const positions=Array.from(mesh.positions), indices:number[]=[], outColors=colors?.slice();
  let cutTriangles=0;
  for(let i=0;i<mesh.indices.length;i+=3) {
   const ids=Array.from(mesh.indices.subarray(i,i+3));
   const tri=ids.map(k=>({x:mesh.positions[k*3],y:mesh.positions[k*3+1],z:mesh.positions[k*3+2]}));
-  if(planes.some(pl=>tri.every(v=>value(pl,v)>EPS))) {indices.push(...ids);continue;}
+  if(volume.some(pl=>tri.every(v=>value(pl,v)>EPS))) {indices.push(...ids);continue;}
   let remaining=tri;const outside:Point[][]=[];
-  for(const pl of planes) {
+  for(const pl of volume) {
    if(remaining.some(v=>value(pl,v)>EPS))outside.push(clip(remaining,flip(pl)));
    remaining=clip(remaining,pl);if(!remaining.length)break;
   }

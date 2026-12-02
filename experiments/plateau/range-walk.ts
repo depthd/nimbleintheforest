@@ -49,21 +49,34 @@ export function walkingSurface(groups:Group[], extra:Mesh[], groundAt=(x:number,
     return {g,inv:inv.elements,box:g.boundingBox!.clone().applyMatrix4(world),sy:s.y,sx:s.x,sz:s.z,y0:world.elements[13]};
   });
   const eye=1.62/metres, step=.46/metres;
-  function floor(x:number,z:number,at:number) {
-    const ground=groundAt(x,z);
-    let foot=Math.abs(at-ground)<=step?ground:-Infinity;
-    const obstructions:number[]=[];
+  function column(x:number,z:number,low:number,high:number,hit:(y:number,walkable:boolean)=>void) {
     for(const {g,box,inv,sy,sx,sz,y0} of entries){
-      if(x<box.min.x||x>box.max.x||z<box.min.z||z>box.max.z||box.max.y<at-step||box.min.y>at+step+eye+1)continue;
+      if(x<box.min.x||x>box.max.x||z<box.min.z||z>box.max.z||box.max.y<low||box.min.y>high)continue;
       let h=index.get(g);if(!h){h=groundIndex(g);index.set(g,h);}
       h(inv[0]*x+inv[8]*z+inv[12],inv[2]*x+inv[10]*z+inv[14],sy,sx,sz,(y,walkable)=>{
         const wy=y0+y*sy;
-        if(walkable && wy>=at-step && wy<=at+step) foot=Math.max(foot,wy);
-        else obstructions.push(wy);
+        if(wy>=low && wy<=high)hit(wy,walkable);
       });
     }
+  }
+  function below(x:number,z:number,at:number,bottom=-Infinity) {
+    const ground=groundAt(x,z);
+    let foot=ground>=bottom && ground<=at?ground:-Infinity;
+    const obstructions:number[]=[];
+    column(x,z,bottom,at+eye+1,(wy,walkable)=>{
+      if(walkable && wy<=at)foot=Math.max(foot,wy);
+      else obstructions.push(wy);
+    });
     if(!Number.isFinite(foot)||obstructions.some(y=>y>foot+.55 && y<foot+eye+1))return undefined;
     return foot;
+  }
+  function floor(x:number,z:number,at:number) {
+    return below(x,z,at+step,at-step);
+  }
+  function clear(x:number,z:number,bottom:number,top:number) {
+    let free=true;
+    column(x,z,bottom,top,()=>{free=false;});
+    return free;
   }
   function move(p:Vector3,dx:number,dz:number) {
     const x=p.x+dx,z=p.z+dz, h=floor(x,z,p.y);
@@ -75,5 +88,5 @@ export function walkingSurface(groups:Group[], extra:Mesh[], groundAt=(x:number,
     }
     p.set(x,h,z);return true;
   }
-  return {eye, floor, move};
+  return {eye, floor, move, below, clear};
 }
