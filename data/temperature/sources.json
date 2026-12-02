@@ -1,0 +1,27 @@
+{
+  "checked_on": "2026-11-14",
+  "rule": "Only successfully opened pages are linked. High confidence applies only within the stated scope, never automatically to design recommendations.",
+  "sources": [
+    {"id":"S01","title":"WMS: accidental hypothermia, summary of 2019 guideline","url":"https://wms.org/magazine/1260/2020hypothermia-CPG/default.aspx","scope":"Core stages, symptoms, afterdrop and rewarming; not individual survival times"},
+    {"id":"S02","title":"Heus et al. 1995: physiological criteria for hands in cold","url":"https://pubmed.ncbi.nlm.nih.gov/15676995/","scope":"Abstract: 15 C local skin criterion for manual functioning; not a deterministic injury deadline"},
+    {"id":"S03","title":"ASHRAE Handbook 2025, chapter 9: Thermal Comfort","url":"https://handbook.ashrae.org/handbooks/F25/SI/F25_Ch09/F25_Ch09_si.aspx","scope":"Clothing ensemble/garment tables, clo conversion, heat balance, radiation, activity and comfort; indoor tables are not Arctic validation"},
+    {"id":"S04","title":"ASHRAE Handbook 2021, chapter 26: building material properties","url":"https://handbook.ashrae.org/Handbooks/F21/SI/f21_ch26/f21_ch26_si.aspx","scope":"Wood thermal conductivity and dependence on density/moisture; not measurements of a deserted Russian cabin"},
+    {"id":"S05","title":"US EPA: Best Wood-Burning Practices","url":"https://www.epa.gov/burnwise/best-wood-burning-practices","scope":"Dry fuel below 20 percent; archive no longer updated after 2025-10-30; does not specify moisture basis"},
+    {"id":"S06","title":"FAO Wood Energy: In more depth","url":"https://www.fao.org/sustainable-forest-management/toolbox/modules/wood-energy/in-more-depth/en/","scope":"Approximate heating values: green 8.2, air-dried 16, oven-dried 18 MJ/kg"},
+    {"id":"S07","title":"CDC NIOSH: Cold-related Illnesses in Workers","url":"https://www.cdc.gov/niosh/cold-stress/about/related-illness.html","scope":"Hypothermia symptoms, frostbite and nonfreezing cold injury, wetness"},
+    {"id":"S08","title":"NWS: Understanding Wind Chill","url":"https://www.weather.gov/safety/cold-wind-chill-chart","scope":"Exposed face index, assumptions and frostbite example, not dressed whole-body temperature"},
+    {"id":"S09","title":"NWS: Cold Water Hazards and Safety","url":"https://www.weather.gov/safety/coldwater","scope":"Cold shock and drowning can precede hypothermia; no guaranteed rescue window"},
+    {"id":"S10","title":"ISO 23537-1:2022 public abstract","url":"https://www.iso.org/standard/82789.html","scope":"Adult sleeping bag steady-state tests, limit >= -20 C; full paid text not read"},
+    {"id":"S11","title":"REI: Understanding Sleeping Bag Temperature Ratings","url":"https://www.rei.com/learn/expert-advice/understanding-sleeping-bag-temperature-ratings.html","scope":"EN/ISO testing and comfort versus lower limit; secondary explanation, not full EN 13537"},
+    {"id":"S12","title":"North Dakota Game and Fish: Ice Safety","url":"https://gf.nd.gov/ice-safety","scope":"Variable ice strength, 4-inch good-ice walking rule of thumb, not a safety guarantee"},
+    {"id":"S13","title":"Sturm et al. 1997: The thermal conductivity of seasonal snow","url":"https://www.cambridge.org/core/journals/journal-of-glaciology/article/thermal-conductivity-of-seasonal-snow/7888DCB1F06AFFC755B6D4D567833925","scope":"Density-related effective conductivity, scatter and limitations"},
+    {"id":"S14","title":"The Long Dark: Resolute Outfitter v.393, 2016","url":"https://www.thelongdark.com/time-capsule/resolute-outfitter/","scope":"Historical layering, wetness, clothing stats and Feels Like; not current-version validation"},
+    {"id":"S15","title":"Project Zomboid: Thermal Expansion, 2019","url":"https://projectzomboid.com/blog/news/2019/10/thermal-expansion/","scope":"Developer description of planned regional physiology and insulation; not proof of present implementation"},
+    {"id":"S16","title":"Cataclysm DDA: character_body.cpp, master inspected","url":"https://raw.githubusercontent.com/CleverRaven/Cataclysm-DDA/master/src/character_body.cpp","scope":"update_bodytemp: regional temperatures, clothing, wind and frostbite; mutable master, exact release not pinned"},
+    {"id":"S17","title":"DayZ: Experimental Update 1.10, 2020","url":"https://dayz.com/article/game-update/experimental-update-110","scope":"Historical heat buffer, clothing and material-specific wetness; not current tuning"},
+    {"id":"S18","title":"Facepunch Rust Wiki: Weather","url":"https://wiki.facepunch.com/rust/Weather","scope":"Weather wetness settings and largely visual wind; not core-body formula"},
+    {"id":"S19","title":"Green Hell: official game description","url":"https://greenhell-game.com/green-hell-game/","scope":"Body inspection and psychological survival; no confirmed cold model"},
+    {"id":"S20","title":"SCUM: official Steam announcements, 2018 archive","url":"https://store.steampowered.com/news/posts/?appids=513710&enddate=1543842622&feed=steam_community_announcements","scope":"Historical hyperthermia recovery by stripping clothing and heatstroke coma fixes; not present cold equations"},
+    {"id":"S21","title":"Minecraft: Bedrock beta 1.17.0.50 changelog","url":"https://www.minecraft.net/en-us/article/minecraft-changelog-1-17-0-50","scope":"Powder snow freezing, leather protection, distinct freezing damage sound in this version"}
+  ]
+}
