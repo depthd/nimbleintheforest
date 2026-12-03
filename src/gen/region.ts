@@ -9,6 +9,7 @@ import { priorityFlood, accumulate, breachLakes, riverLevels, traceRivers, smoot
 import { B, BIOMES, BIOME_COUNT, Sp } from './biomes';
 import type { CliffBuild } from './cliffs';
 import { RockSkin } from './rock-skin';
+import { generateRoads, type RoadNetwork } from './roads';
 import type { CaveHill } from './cave';
 import { buildCliffLab } from './cliff-lab';
 import { findMountainSite, onMountainSite, foundationHeight, stampMountainSite, MOUNTAIN_BLEND } from './mountain-site';
@@ -153,6 +154,7 @@ export class Region {
   pillars: Pillar[] = [];
   sites: { house: Site; tower: Site | null; thin: { x: number; z: number; r: number } | null } = { house: { x: 0, z: 0, y: 0 }, tower: null, thin: null };
   places: Place[] = [];
+  roadNetwork: RoadNetwork = { roads: [], destinations: [] };
   /** rock faces welded into the sheet; trees and places keep clear of them */
   cliffs: CliffBuild[] = [];
   /** rows of rock over every slope too steep to walk */
@@ -834,6 +836,12 @@ export class Region {
     this.placeVegetation(sub(30), clearAt, noise(31));
     for (const p of this.pillars) this.forEachProp(this.trees, p.x, p.z, p.r + 2.5, (i) => (this.trees.flags[i] |= 1));
     if (this.mountainSite) stampMountainSite(this, this.mountainSite);
+    mark('vegetation', t);
+    await progress?.('Дороги', 0.93);
+    t = performance.now();
+    this.roadNetwork = generateRoads(this);
+    this.clearRoads();
+    mark('roads', t);
     this.clearLogging(sub(51));
     // nothing grows or lies on the rock skin; hiding afterwards keeps the forest elsewhere as it was
     if (this.skin) for (const P of [this.trees, this.shrubs, this.rocks]) {
@@ -843,7 +851,6 @@ export class Region {
     for (const c of this.caves) for (const P of [this.trees, this.shrubs, this.rocks]) {
       this.forEachProp(P, c.x, c.z, 22, (i) => { if (this.inMouth(c, P.x[i], P.z[i], 12.5, 16, -11)) P.flags[i] |= 1; });
     }
-    mark('vegetation', t);
     this.timings.total = Math.round(performance.now() - t0);
     await yieldFrame();
   }
@@ -1330,13 +1337,42 @@ export class Region {
     }
   }
 
+  private clearRoads() {
+    const props = [this.trees, this.shrubs, this.rocks];
+    for (const road of this.roadNetwork.roads) {
+      for (let j = 1; j < road.points.length; j++) {
+        const a = road.points[j - 1], b = road.points[j];
+        const dx = b.x - a.x, dz = b.z - a.z;
+        const length = Math.hypot(dx, dz);
+        if (!length) continue;
+        // Use the same spatial cells as rendering and physics. Keep enough
+        // verge for branches and boulders that extend past their centre point.
+        const verge = road.width / 2 + 1.6;
+        for (const field of props) {
+          this.forEachProp(field, (a.x + b.x) / 2, (a.z + b.z) / 2, length / 2 + verge + 10, i => {
+            const x = field.x[i] - a.x, z = field.z[i] - a.z;
+            const u = clamp((x * dx + z * dz) / (length * length), 0, 1);
+            const radius = field === this.rocks ? field.s[i] : field.s[i] * 0.6;
+            if (Math.hypot(x - u * dx, z - u * dz) <= verge + radius) field.flags[i] |= 1;
+          });
+        }
+      }
+    }
+    for (const place of this.places) {
+      if (!place.data.roadside) continue;
+      for (const field of props) {
+        this.forEachProp(field, place.x, place.z, place.data.clear + 2, i => { field.flags[i] |= 1; });
+      }
+    }
+  }
+
   /** logging sites: the trees there are already cut, leaving stumps */
   private clearLogging(rng: Rng) {
     for (const p of this.places) {
       if (p.kind !== 'logging') continue;
       const stumps: number[][] = [];
       this.forEachProp(this.trees, p.x, p.z, 20, (i) => {
-        if (rng.chance(0.85)) {
+        if (rng.chance(0.85) && !(this.trees.flags[i] & 1)) {
           this.trees.flags[i] |= 1;
           stumps.push([this.trees.x[i], this.trees.z[i], this.trees.y[i], this.trees.s[i]]);
         }

@@ -6,6 +6,11 @@ import { isTrailStop, trailPose, trailStops, type TrailStop } from './game/trail
 import { makeTrailPicker } from './ui/trail-picker';
 
 const params = new URLSearchParams(location.search);
+const roadTour = params.get('roads') === '1';
+if (roadTour) {
+  for (const [key, value] of Object.entries({ seed: '7', size: '1536', hour: '13', weather: 'clear', nocold: '1', horror: '0', scale: '0' }))
+    if (!params.has(key)) params.set(key, value);
+}
 // The old laboratory remains available for diagnostics. Ordinary play now uses
 // the same snow material in the generated world, with normal survival settings.
 if (params.get('snow') === '1') {
@@ -30,11 +35,12 @@ if (params.get('deer') === '1') {
 const el = (id: string) => document.getElementById(id) as HTMLInputElement;
 
 const seedInput = el('st-seed');
-seedInput.value = params.get('seed') ?? String(Math.floor(Math.random() * 1e6));
+const initialSeed = params.get('seed') ?? String(Math.floor(Math.random() * 1e6));
+seedInput.value = initialSeed;
 if (params.get('temp')) el('st-temp').value = params.get('temp')!;
 if (params.get('hour')) el('st-hour').value = params.get('hour')!;
 
-const initialSpot = params.get('spot');
+const initialSpot = roadTour ? null : params.get('spot');
 let selected: TrailStop | undefined = isTrailStop(initialSpot) ? initialSpot : undefined;
 let started = false;
 let ready = false;
@@ -88,6 +94,12 @@ function showTrails() {
 }
 
 document.getElementById('st-trails')!.addEventListener('click', showTrails);
+document.getElementById('st-roads')!.addEventListener('click', () => {
+  const next = new URL(location.href);
+  next.searchParams.set('roads', '1');
+  if (seedInput.value && seedInput.value !== initialSeed) next.searchParams.set('seed', seedInput.value);
+  location.assign(next.href);
+});
 document.getElementById('pause-trails')!.addEventListener('click', showTrails);
 window.addEventListener('keydown', e => {
   if (picker?.dialog.open) {
@@ -104,7 +116,7 @@ async function go() {
   if (started) return;
   started = true;
   const settings: Settings = {
-    seed: Number(seedInput.value) || 1,
+    seed: roadTour ? Number(seedInput.value) : Number(seedInput.value) || 1,
     baseTemp: Number(params.get('temp') ?? el('st-temp').value),
     timeScale: Number(params.get('scale') ?? 12),
     startHour: Number(params.get('hour') ?? el('st-hour').value),
@@ -115,6 +127,7 @@ async function go() {
     cliffLab: params.get('cliffs') === '1',
     caveLab: params.get('cave') === '1',
     deerLab: params.get('deer') === '1',
+    roadTour,
   };
   if (selected) Object.assign(settings, {
     trailStop: selected, seed: trailStops[selected].seed, size: 1536,
@@ -143,6 +156,7 @@ async function go() {
     setTimeout(() => {
       if (G.input.locked || G.hud.modal || picker?.dialog.open) return;
       if (selected) G.hud.message('Клик — осмотреться · WASD — идти · F2 — места', 'info', 16);
+      else if (roadTour) G.hud.message('Клик — осмотреться · WASD — идти', 'info', 10);
       else G.hud.showPause(true);
     }, 500);
   }
@@ -152,6 +166,6 @@ document.getElementById('st-go')!.addEventListener('click', go);
 if (params.get('preview') === 'map') import('./preview').then((m) => m.previewMap(params));
 else if (params.get('preview') === 'animals') import('./preview_animals').then((m) => m.previewAnimals(params));
 else if (params.get('preview') === 'wood') import('./preview_wood').then((m) => m.previewWood(params));
-else if (selected) go();
+else if (selected || roadTour) go();
 else if (tourPage) showTrails();
 else if (params.get('autostart') === '1' || params.get('test') === '1' || params.get('snow') === '1' || params.get('cliffs') === '1' || params.get('cave') === '1' || params.get('deer') === '1') go();

@@ -73,6 +73,35 @@ export function renderRegionMap(R: Region, px: number): HTMLCanvasElement {
     }
   }
   ctx.putImageData(img, 0, 0);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (const casing of [true, false]) {
+    for (const road of R.roadNetwork.roads) {
+      const main = road.kind === 'main';
+      ctx.lineWidth = Math.max(main ? 2.2 : 1.2, road.width / m) + (casing ? 1.5 : 0);
+      ctx.strokeStyle = casing ? '#655647' : main ? '#edcf98' : '#c9baa1';
+      ctx.beginPath();
+      road.points.forEach(({x,z}, i) => {
+        const p = mapXY(R, px, x, z);
+        if (i === 0) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
+      });
+      ctx.stroke();
+    }
+  }
+  ctx.lineCap = 'butt';
+  for (const bridge of R.roadNetwork.crossings ?? []) {
+    const a = mapXY(R, px, bridge.a.x, bridge.a.z), b = mapXY(R, px, bridge.b.x, bridge.b.z);
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = '#544839';
+    ctx.stroke();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = '#eee0c2';
+    ctx.stroke();
+  }
   return cv;
 }
 

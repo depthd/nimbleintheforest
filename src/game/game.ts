@@ -4,11 +4,13 @@ import * as THREE from 'three';
 import { warmStartup } from './startup-warmup';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { trailPose, trailStops, type TrailStop } from './trail-location';
+import { roadPose } from './road-location';
 import { G, Settings, hourOf, msg } from './ctx';
 import { Rng } from '../core/rng';
 import { GameAudio } from '../core/audio';
 import { Input } from '../core/input';
 import { Terrain } from '../world/terrain';
+import { buildRoads } from '../world/roads';
 import { Weather, WeatherType } from '../world/weather';
 import { Sky } from '../world/sky';
 import { Forest } from '../world/forest';
@@ -101,6 +103,7 @@ export async function startGame(settings: Settings) {
   G.snowCover = new SnowCover({ minX: region.minX, minZ: region.minZ, maxX: region.maxX, maxZ: region.maxZ });
   G.terrain = new Terrain(region);
   G.terrain.build();
+  buildRoads(region, G.scene);
   G.weather = new Weather(rng);
   const startWeather: WeatherType = (settings.weatherLock as WeatherType) ?? rng.pick(['snow', 'cloudy', 'clear', 'snow'] as WeatherType[]);
   G.weather.init(startWeather);
@@ -136,7 +139,8 @@ export async function startGame(settings: Settings) {
     if (r) G.animals.noise(pos ?? G.player.pos, r);
   };
   G.player = new Player();
-  const stop = settings.trailStop ? trailPose(region, settings.trailStop) : null;
+  const stop = settings.trailStop ? trailPose(region, settings.trailStop)
+    : settings.roadTour ? roadPose(region) : null;
   const { spawn, yaw } = stop ?? (settings.caveLab && region.caves.length ? caveSpawn() : findSpawn(rng));
   G.player.init(spawn, yaw);
   if (stop) G.player.pitch = stop.pitch;
@@ -209,7 +213,7 @@ export async function startGame(settings: Settings) {
   G.vm.update(0);
   // Explicit diagnostic A/B switch; normal play always warms the starting area.
   if (new URLSearchParams(location.search).get('warmup') !== '0')
-    await warmStartup(renderer, G.scene, G.camera, settings.trailStop ? null : new THREE.Vector3(0.5, G.house.Y0 + 1.6, 0),
+    await warmStartup(renderer, G.scene, G.camera, stop ? null : new THREE.Vector3(0.5, G.house.Y0 + 1.6, 0),
       text => { if (loadText) loadText.textContent = text; });
   last = performance.now();
   acc = 0;
@@ -229,6 +233,7 @@ export function prepareTrailLight(stop: TrailStop) {
 }
 
 function hud_intro() {
+  if (G.settings.roadTour) return;
   if (G.settings.trailStop) {
     msg(trailStops[G.settings.trailStop].title + ' · F2 — выбрать место', 'info');
     return;

@@ -22,6 +22,8 @@ export const groundUniforms = {
   uOrigin: { value: new THREE.Vector2() },
   uSize: { value: 1 },
   uBiome: { value: null as THREE.Texture | null },
+  uRoad: { value: null as THREE.Texture | null },
+  uRoadBounds: { value: new THREE.Vector4() },
   uWaterTex: { value: null as THREE.Texture | null },
   uNoise: { value: null as THREE.Texture | null },
   uRock: { value: null as THREE.Texture | null },
@@ -89,6 +91,7 @@ varying float vLooseDepth;
 #endif
 ${snowCoverShader}
 uniform vec2 uOrigin; uniform float uSize; uniform sampler2D uBiome; uniform sampler2D uWaterTex; uniform sampler2D uNoise; uniform sampler2D uRock;
+uniform sampler2D uRoad; uniform vec4 uRoadBounds;
 uniform float uTreeline; uniform sampler2D uTerrainLoaded; uniform float uTerrainGrid; uniform vec3 uSunDir; uniform float uGlint; uniform vec2 uForestFar;
 uniform float uWorldSnow; uniform vec4 uSnowPatch; uniform sampler2D uSnowTiles; uniform vec4 uSnowTileGrid;
 vec3 triRock(vec3 p, vec3 n) {
@@ -169,6 +172,25 @@ vec3 triRock(vec3 p, vec3 n) {
   // distant forest canopy: dark green-grey seen from afar (the trees themselves stop drawing)
   float farF = smoothstep(uForestFar.x, uForestFar.y, camDist);
   col = mix(col, vec3(0.13, 0.17, 0.15) * (0.85 + 0.3 * nz2.r), bio.r * farF * 0.85);
+  // Same world-space road surface on coarse ground, loose snow and footprint tiles.
+  // Negative depth distinguishes boulders and the distant backdrop from the ground.
+  vec2 roadUV = (vWPos.xz - uRoadBounds.xy) * uRoadBounds.zw;
+  if (uRoadBounds.z > 0.0 && all(greaterThanEqual(roadUV,vec2(0.0))) && all(lessThanEqual(roadUV,vec2(1.0)))
+#ifndef SNOW_SURFACE
+      && vLooseDepth >= 0.0
+#endif
+  ) {
+    float road = texture2D(uRoad, roadUV).r;
+    float cover = smoothstep(0.14, 0.35, road + (nz2.g-0.5)*0.16);
+    // Two worn channels show through wind-blown snow, fading into a pale crown.
+    float rut = 1.0-smoothstep(0.075,0.20,abs(road-0.57+(nz2.b-0.5)*0.09));
+    float grit = smoothstep(0.44,0.74,nz3.g*0.47+nz2.a*0.53);
+    vec3 bed = mix(vec3(0.46,0.51,0.53),vec3(0.59,0.63,0.65),nz1.r);
+    bed = mix(bed,vec3(0.13,0.115,0.098),rut*(0.43+0.49*grit));
+    bed += (nz3.r-0.5)*0.09;
+    bed = mix(bed,snow,0.11+0.34*smoothstep(0.45,0.76,nz1.g*0.7+nz2.b*0.3));
+    col = mix(col,bed,cover);
+  }
   // far lakes and sea seen as ice / dark water (near ones have their own meshes)
   vec4 wt = texture2D(uWaterTex, uvB);
   float wet = step(-500.0, wt.r) * step(vWPos.y, wt.r - 0.25) * smoothstep(250.0, 350.0, camDist);

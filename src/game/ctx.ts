@@ -37,6 +37,7 @@ import type { Resting } from './resting';
 
 export interface Settings {
   trailStop?: import('./trail-location').TrailStop;
+  roadTour?: boolean;
   seed: number;
   baseTemp: number; // average outdoor temperature, °C
   timeScale: number; // game seconds per real second
