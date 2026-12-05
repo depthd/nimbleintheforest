@@ -15,7 +15,7 @@ export function rangeGround(tiers:Tier[], relief:'hills'|'valley') {
     const x=-extent+i*cell, z=-extent+j*cell;
     const broad=noise.noise(x/460,z/460), detail=noise.noise(x/215+6,z/215);
     let height=relief==='hills'?96*(.52+.47*broad)**1.6+16*(.5+.5*detail):
-      (28+132*smoothstep(120,850,Math.abs(x*dx+z*dz+195*broad)))*(.82+.18*detail);
+      (14+92*smoothstep(120,850,Math.abs(x*dx+z*dz+195*broad)))*(.86+.14*detail);
     let cover=1;
     for(const t of roots){
       const p=localPlan(t,x,z), r=plateauRadius(p.x,p.z);

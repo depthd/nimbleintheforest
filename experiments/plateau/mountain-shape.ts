@@ -62,6 +62,7 @@ export function buildMountainMasses(
   placement: {
     cave?: boolean;
     arch?: boolean;
+    openPass?: boolean;
     supported?: (x: number, z: number, radius: number) => boolean;
     reserved?: (x: number, z: number, radius: number) => boolean;
   } = {},
@@ -315,6 +316,7 @@ export function buildMountainMasses(
   }
 
   function admissible(x: number, z: number, margin: number) {
+    if (placement.openPass && x > -370-margin && x < 42+margin && Math.abs(z-ascentSample(x).z) < ascentSample(x).w+margin+32) return false;
     if (placement.cave !== false && !portalClear({ x, z }, margin)) return false;
     if (placement.supported && !placement.supported(x, z, margin)) return false;
     const p = ascentSample(x);
@@ -715,7 +717,7 @@ export function buildMountainMasses(
       );
     }
   }
-  for (const side of [-1, 1]) {
+  for (const side of placement.openPass ? [] : [-1, 1]) {
     for (let x = -259; x < -2; ) {
       const end = Math.min(-2, x + rng.float(28, 61));
       const a = side === 1 ? x : -end,

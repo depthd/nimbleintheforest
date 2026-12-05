@@ -26,4 +26,6 @@ const bundle=await build({
 const html=await readFile(resolve(scene,'mountain.html'),'utf8');
 const js=bundle.outputFiles[0].text.replace(/<\/script/gi,'<\\/script');
 await mkdir(dirname(output),{recursive:true});
-await writeFile(output,html.replace('<script type="module" src="./mountain.ts"></script>',()=>'<script>'+js+'</script>'));
+const entry = process.argv.includes('--miniature') ? html.replace('<body>', '<body data-miniature>') :
+  process.argv.includes('--walk-in') ? html.replace('<body>', '<body data-walk-in>') : html;
+await writeFile(output,entry.replace('<script type="module" src="./mountain.ts"></script>',()=>'<script>'+js+'</script>'));

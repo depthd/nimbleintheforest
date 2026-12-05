@@ -6,9 +6,10 @@ export const sceneChoices = {
   relief: ['flat','hills','valley'],
 } as const;
 export type RangeSettings = { [K in keyof typeof sceneChoices]: typeof sceneChoices[K][number] };
-export const originalRange:RangeSettings = {count:'2', layers:'auto', shape:'mixed', height:'mixed', relief:'flat'};
-export function readRangeSettings(params:URLSearchParams):RangeSettings {
-  const settings={...originalRange};
+export const originalRange:RangeSettings = {count:'2', layers:'auto', shape:'original', height:'original', relief:'flat'};
+export const valleyRange:RangeSettings = {...originalRange,shape:'mixed',height:'mixed',relief:'valley'};
+export function readRangeSettings(params:URLSearchParams,defaults=originalRange):RangeSettings {
+  const settings={...defaults};
   function read<K extends keyof RangeSettings>(key:K){
     const value=params.get(key);
     if(value && (sceneChoices[key] as readonly string[]).includes(value)) settings[key]=value as RangeSettings[K];

@@ -4,7 +4,7 @@ import { ascentSample } from './ascent';
 import type { buildMountainMasses } from './mountain-shape';
 import { localPlan, worldPlan, type Tier } from './mountain-tiers';
 import { contourTangent, plateauRadius } from './plateau-profile';
-import { wallOutcrop } from './wall-outcrop';
+import { jointedCrag, type CliffProfile } from './jointed-crag';
 
 type Dressing = ReturnType<typeof buildMountainMasses>;
 type Point = { x: number; z: number };
@@ -89,21 +89,17 @@ export function addRangeShoulders(dressing: Dressing, tier: Tier, tiers: Tier[],
     const footprint = [-.52, -.26, 0, .26, .52].flatMap(u => [-.72, 0, 1.16].map(v => at(span * u, depth * v)));
     if (footprint.some(q => !clear(q.x, q.z))) continue;
     const strike = Math.atan2(tz, tx) + rng.float(-.12, .12);
-    const bedding = rng.float(-.18, .18), step = rng.float(11, 23);
-    // The highest bed breaks through the rim on one side of the stack.
-    // Its exposed crest is narrow compared to the unoccupied snowfield.
-    const crest = rng.float(14, 33);
-    for (const [j, level] of [[0, .43], [1, .76], [2, 1]] as const) {
-      const width = span * (1 - j * .12), thickness = depth * (1 - j * .07);
-      const offset = at((j - 1) * step * bedding * 2.2, (.60 - j * .42) * depth);
-      const top = p.y * level + (j === 2 ? crest : rng.float(-5, 5));
-      const base = j === 0 ? -3 : top - (j === 1 ? p.y * .57 : crest + p.y * .41);
-      const shape = { ...offset, angle: strike, width, depth: thickness, height: top - base, base,
-        rake: step * bedding, lean: rng.float(-7, 5), wear: rng.float(.11, .33), crown: rng.float(1.0, 2.6) };
-      const outline = [[-.54,-.22],[-.34,-.51],[.32,-.49],[.53,-.23],[.48,.30],[.21,.52],[-.39,.46]];
-      const corners = outline.map(([u,v]) => [u * width, v * thickness, bedding + rng.float(-.08,.08), rng.float(.86,1.14)]);
-      const tint = new Color(rng.pick(['#5e596a','#585465','#615a6a']));
-      for (const part of wallOutcrop(shape, corners, rng.int(0, 0x7fffffff))) pieces.push({ ...part, tint });
+    const hand=rng.chance(.5)?1:-1;
+    const beds:[CliffProfile,number,number,number,number,number][]=[
+      ['tower',-.18,-.02,.58,1.04,rng.float(1.06,1.37)],
+      ['buttress',.27,.20,.53,.85,rng.float(.65,.94)],
+      ['wedge',-.36,.55,.44,.69,rng.float(.32,.54)]
+    ];
+    for (const [kind,u,v,w,d,h] of beds) {
+      const offset=at(u*hand*span,v*depth);
+      const tint=new Color('#6d6970');
+      for (const part of jointedCrag(offset.x,offset.z,-4,w*span,d*depth,p.y*h+5,
+        strike+rng.float(-.28,.28),kind,rng))pieces.push({...part,tint});
     }
     // The grove picker must not grow trunks through the crown.
     for (const u of [-.30, 0, .30]) dressing.stoneFootprints.push({ ...at(u * span, 0), radius: depth * .49 });

@@ -29,7 +29,7 @@ export function passageShape(seed:number, width:number, depth:number, rise:numbe
   const throat=rng.float(.31,.41), pocket=throat+rng.float(.15,.21);
   const lip=rng.float(.84,.91);
   const entranceZ=rng.float(-88,-56), noseZ=rng.float(-34,-8);
-  const pocketZ=noseZ-rng.float(32,59), exitZ=pocketZ+rng.float(53,91);
+  const pocketZ=noseZ-rng.float(13,25), exitZ=pocketZ+rng.float(22,38);
   const center=curve([{x:0,v:entranceZ},{x:throat-.15,v:entranceZ-rng.float(1,11)},
     {x:throat,v:noseZ},{x:pocket,v:pocketZ},{x:lip,v:exitZ},{x:1,v:exitZ+rng.float(1,7)}]);
   // The left bank breaks off behind its nose. Across from it the opposing
@@ -54,7 +54,7 @@ export function passageShape(seed:number, width:number, depth:number, rise:numbe
   // Integrate grades in horizontal metres, including a short dip and a
   // near-level landing. Solve for the steeper stretches at this tier's scale.
   const grades=curve([{x:0,v:.14},{x:.12,v:.58},{x:throat-.045,v:1.04},
-    {x:throat+.035,v:.80},{x:pocket-.055,v:.10},{x:pocket,v:-.08},
+    {x:throat+.035,v:.80},{x:pocket-.078,v:0},{x:pocket-.043,v:0},{x:pocket,v:-.22},
     {x:pocket+.038,v:.06},{x:pocket+.12,v:1.13},
     {x:.86,v:1.08},{x:.95,v:.43},{x:1,v:.17}]);
   const maxGrade=.85*width/rise;
@@ -117,8 +117,19 @@ export function passageShape(seed:number, width:number, depth:number, rise:numbe
     }
     return z;
   }
+  // Lower the outer shoulder towards the opening. The snow, stone and tree
+  // roots use this same surface, including the roll back onto the plateau.
+  function shoulderHeight(x:number,y:number,z:number){
+    if(x < -330 || x > 8 || y <= 0) return y;
+    const s=ascentSample(x), side=z-s.z;
+    const atEdge=Math.abs(side)-s.w;
+    const band=(1-smoothstep(0,115,Math.max(0,atEdge))) * smoothstep(-s.w,0,atEdge);
+    const reach=smoothstep(-330,-245,x)*(1-smoothstep(-112,8,x));
+    const exposure=side>0 ? .78 : .29;
+    return y-Math.max(0,y-s.y)*exposure*band*reach;
+  }
   function elevation(x:number,y:number,z:number){
-    if(x<=ascent.start || x>=ascent.end || y<=0 || y>=103 || Math.abs(z)>195)return y;
+    if(x<=ascent.start || x>=ascent.end || y<=0 || y>=103 || Math.abs(z)>195)return shoulderHeight(x,y,z);
     const {a,b,f}=section(x);
     const floor=a.floor+f*(b.floor-a.floor), lift=a.lift+f*(b.lift-a.lift);
     const left=a.original[2]+f*(b.original[2]-a.original[2]);
@@ -129,7 +140,7 @@ export function passageShape(seed:number, width:number, depth:number, rise:numbe
     const side=z<middle?2:4, span=a.target[side]-a.target[3]+f*(b.target[side]-b.target[3]-a.target[side]+a.target[3]);
     const offset=Math.min(1,Math.abs((z-middle)/((side===2?left:right)-middle)))*span;
     const cant=a.cant+f*(b.cant-a.cant);
-    return y+(lift+offset*cant)*bank*Math.min(1,contact);
+    return shoulderHeight(x,y,z)+(lift+offset*cant)*bank*Math.min(1,contact);
   }
   function route(x:number){
     const s=ascentSample(x), l=lateral(x,s.z-s.w),r=lateral(x,s.z+s.w);

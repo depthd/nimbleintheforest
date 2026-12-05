@@ -6,15 +6,21 @@ import { rockHorn } from './landform-mesh';
 import { generateRockCore } from './range-core';
 import { winterSky } from './winter-sky';
 import { walkingSurface } from './range-walk';
-import { mineralPaint } from './mineral-paint';
+import { mineralPaint, rockPigment } from './mineral-paint';
 import { rangeSeed, stream } from './range-seed';
-import { originalRange, readRangeSettings, type RangeSettings } from './range-settings';
+import { originalRange, valleyRange, readRangeSettings, type RangeSettings } from './range-settings';
 import { rangeLayout, shapeRange } from './range-layout';
 import { addRangeShoulders } from './range-shoulders';
-import { refinePassageFaces, shapePassageMesh } from './passage-mesh';
+import { cutGalleryDressing, refinePassageFaces, shapePassageMesh } from './passage-mesh';
 import { passageStrata } from './passage-strata';
 import { rangeGround } from './range-ground';
-import { galleryPlanes, galleryRoute, lineGallery } from './range-cave';
+import { valleyRidges } from './valley-ridges';
+import { paintSnow, snowField } from './wind-snow';
+import { passMargin } from './pass-margin';
+import { summitRidge } from './summit-ridge';
+import { valleyWoods } from './valley-woods';
+import { valleyMiniature } from './valley-miniature';
+import { galleryBrow, galleryPlanes, galleryRoute, lineGallery } from './range-cave';
 import { hangRangeRope, type RangeRope } from './range-rope';
 import { createMountainRopeState, nearRope, stepMountainRope } from '../../src/world/mountains/rope';
 import { connectBanks, metres } from './range-bridge';
@@ -40,9 +46,10 @@ type WalkStart = {point:THREE.Vector3;aim:THREE.Vector3};
 const requested=new URLSearchParams(location.search).get('form');
 const forms={range:'Исходный хребет',peak:'Плато с пиком',ledge:'Гора с боковой тропой',vault:'Гора-арка'};
 const form = requested && Object.hasOwn(forms,requested) ? requested as keyof typeof forms : 'range';
-const settings=form==='range'?readRangeSettings(new URLSearchParams(location.search)):originalRange;
+const defaults=form==='range'?valleyRange:originalRange;
+const settings=form==='range'?readRangeSettings(new URLSearchParams(location.search),defaults):originalRange;
 const settingKeys=Object.keys(originalRange) as (keyof RangeSettings)[];
-const adjusted=form==='range' && settingKeys.some(k=>settings[k]!==originalRange[k]);
+const adjusted=form==='range' && settingKeys.some(k=>settings[k]!==defaults[k]);
 const stacked=true;
 const status=document.querySelector<HTMLElement>('#status')!;
 const frame=()=>new Promise<void>(ok=>requestAnimationFrame(()=>ok()));
@@ -62,7 +69,7 @@ function setupSceneControls(){
     const url=new URL(location.href);
     url.searchParams.set('seed',value);url.searchParams.set('form',form);
     for(const {key,select} of fields){
-      if(reset || form!=='range' || select.value===originalRange[key])url.searchParams.delete(key);
+      if(reset || form!=='range' || select.value===defaults[key])url.searchParams.delete(key);
       else url.searchParams.set(key,select.value);
     }
     if(reset)url.searchParams.delete('view');
@@ -80,12 +87,13 @@ async function start(){
   const renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});renderer.setPixelRatio(1);renderer.setSize(innerWidth,innerHeight);renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.05;renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=false;document.body.append(renderer.domElement);
   const scene=new THREE.Scene();scene.background=new THREE.Color('#c1d5e4');
   const camera=new THREE.PerspectiveCamera(45,innerWidth/innerHeight,.2,stacked?10500:5000),controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=false;controls.maxDistance=stacked?3300:1800;
-  const sun=new THREE.DirectionalLight('#fff3e5',2.0);sun.position.set(-350,550,250);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-430,right:430,top:430,bottom:-430,near:1,far:1700});if(stacked){
+  const sun=new THREE.DirectionalLight('#ffe6c9',2.48);sun.position.set(-390,340,-350);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-430,right:430,top:430,bottom:-430,near:1,far:1700});if(stacked){
     sun.position.multiplyScalar(1.85);
     Object.assign(sun.shadow.camera,{left:-760,right:760,top:760,bottom:-760,far:3000});
     sun.shadow.mapSize.set(2048,2048);
   }
-  sun.shadow.normalBias=.6;const fill=new THREE.HemisphereLight('#d1def3','#95909c',2.5);scene.add(sun,sun.target,fill);groundUniforms.uNoise.value=noiseTexture();scene.add(winterSky(groundUniforms.uNoise.value));
+  sun.shadow.normalBias=.6;const fill=new THREE.HemisphereLight('#c1dcf5','#9a9ba8',1.67);scene.add(sun,sun.target,fill);groundUniforms.uNoise.value=noiseTexture();
+  const sky=winterSky(groundUniforms.uNoise.value);scene.add(sky);
   await frame();
   const paint = mineralPaint(rangeSeed);
   function bedrockMaterial(){
@@ -93,19 +101,21 @@ async function start(){
     mat.onBeforeCompile=function(shader,r){
       compile.call(this,shader,r);shader.uniforms.uPaint={value:paint};
       shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nuniform sampler2D uPaint;')
+        .replace('uniform sampler2D uNoise;', 'uniform sampler2D uNoise;\n'+snowField+rockPigment)
+        .replace('vec3(0.9, 0.925, 0.955), frost', 'driftColor(vRockPos), frost')
         .replace('float frost =', `vec3 uvw = vRockPos * .0135;
           vec2 pigment = texture2D(uPaint,uvw.yz + .18*uvw.x).rg*w.x + texture2D(uPaint,uvw.xz+.13*uvw.y).rg*w.y + texture2D(uPaint,uvw.xy-.21*uvw.z).rg*w.z;
           float exposure = 1.0-smoothstep(.42,.78,N.y);
-          vec3 bedding = mix(vec3(.080,.073,.124),vec3(.155,.094,.075),pigment.r)*(.65 + pigment.g*.44);
-          col = mix(col,bedding,exposure);
+          vec3 bedding = mix(vec3(.17,.18,.20),vec3(.28,.225,.19),pigment.r)*(.65 + pigment.g*.44);
+          col = mix(col,weatheredFace(vRockPos,N),exposure);
           float frost =`);
     };mat.customProgramCacheKey=()=>'painted-bedrock'; return mat;
   }
   const material=bedrockMaterial(),smooth=bedrockMaterial();smooth.flatShading=false;
   const hook=smooth.onBeforeCompile;smooth.onBeforeCompile=function(shader,r){hook.call(this,shader,r);shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vSmoothWorldNormal;').replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvSmoothWorldNormal=inverseTransformDirection(transformedNormal,viewMatrix);');shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vSmoothWorldNormal;').replace('vec3 N = normalize(cross(dFdx(vRockPos), dFdy(vRockPos)));','vec3 N = normalize(vSmoothWorldNormal);');};smooth.customProgramCacheKey=()=> 'snow-diagnostic-smooth-upper-v1';
-  const snowMaterial=new THREE.MeshStandardMaterial({color:new THREE.Color(.9,.925,.955),roughness:.88});
+  const snowMaterial=paintSnow(new THREE.MeshStandardMaterial({color:new THREE.Color(.95,.97,1),roughness:.91}),groundUniforms.uNoise.value);
   // At the upper exit the snow layer tapers into the turning route.
-  const snowTopMaterial=snowMaterial.clone();snowTopMaterial.polygonOffset=true;snowTopMaterial.polygonOffsetFactor=-1;snowTopMaterial.polygonOffsetUnits=-1;
+  const snowTopMaterial=paintSnow(snowMaterial.clone(),groundUniforms.uNoise.value);snowTopMaterial.polygonOffset=true;snowTopMaterial.polygonOffsetFactor=-1;snowTopMaterial.polygonOffsetUnits=-1;
   const groups={stone:new THREE.Group(),rocks:new THREE.Group(),snow:new THREE.Group(),trees:new THREE.Group(),cave:new THREE.Group()};Object.values(groups).forEach(g=>scene.add(g));
   function mesh(data: MeshData & { normals?: Float32Array; colors?: number[] }, mat: THREE.Material, grid?: ReturnType<typeof generateRockCore>['source'], tint = '#505a65') {
     const g = new THREE.BufferGeometry();
@@ -167,6 +177,7 @@ async function start(){
         }`;
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\n' + varying + mineralField + '\nuniform sampler2D uPaint;')
+        .replace('uniform sampler2D uNoise;', 'uniform sampler2D uNoise;\n'+rockPigment)
         .replace('float frost =', `
           vec2 bed = vec2(0.72*vRockPos.x - 0.53*vRockPos.z, vRockPos.y + 0.22*vRockPos.x + 0.34*vRockPos.z);
           vec2 mineral = texture2D(uNoise, bed * vec2(0.003,0.010)).rg;
@@ -179,9 +190,7 @@ async function start(){
                        + texture2D(uPaint, pt.xz + .13*pt.y).rgb * w.y
                        + texture2D(uPaint, pt.xy - .21*pt.z).rgb * w.z;
           float warm = pattern.r * (.52 + .48 * bedding);
-          col *= mix(vec3(.85,.92,1.08), vec3(1.46,1.12,.76), warm);
-          col += vec3(.035,.013,.001) * warm;
-          col *= .73 + .41 * pattern.g + .20 * mineralValue;
+          col = weatheredFace(vRockPos,N)*(.94+.095*mineralValue);
           col *= 0.62 + 0.38 * smoothstep(0.012,0.085,vRockFinish.z);
           float frost =`)
         .replace('frost * 0.92', 'frost * 0.29 * vRockFinish.x')
@@ -259,9 +268,12 @@ async function start(){
   const original=mountainTiers(stacked,roof,rimAt,form);
   const tiers=form==='range'?rangeLayout(original,settings,roof,rimAt):original;
   if(form==='range')shapeRange(tiers,roof,rimAt);
+  const outerValley=form==='range'?valleyRidges(tiers):undefined;
+  if(outerValley)scene.add(outerValley.mesh);
+  const valleyFloor=(x:number,z:number)=>Math.max(ground?.floor(x,z)??0,outerValley?.floor(x,z)??0);
   if(settings.relief!=='flat'){
     ground=rangeGround(tiers,settings.relief);
-    const groundSnow=snowMaterial.clone();
+    const groundSnow=paintSnow(snowMaterial.clone(),groundUniforms.uNoise.value);
     groundSnow.vertexColors=true;
     const snowfield=mesh(ground.mesh,groundSnow);
     const normals=snowfield.geometry.getAttribute('normal'),colors=snowfield.geometry.getAttribute('color');
@@ -294,7 +306,7 @@ async function start(){
     ground.castShadow = false;
     baseStone.add(ground);
   }
-  scene.fog = new THREE.Fog('#d6dfe6', 980, 5400);
+  scene.fog = new THREE.Fog('#d6dfe7', 580, 4850);
   for (const [name, data] of Object.entries(surfaces)) {
     const grid =
       name === 'plateau' || name === 'strip'
@@ -312,7 +324,7 @@ async function start(){
       for (let k = 2; k < finish.length; k += 3) finish[k] = 1;
       m.geometry.setAttribute('rockFinish', new THREE.BufferAttribute(finish, 3));
     }
-    if(form==='range' && name==='interior')m.geometry=refinePassageFaces(m.geometry);
+    if(form==='range') m.geometry=refinePassageFaces(m.geometry);
     m.name = name;
     baseStone.add(m);
     if (stacked) {
@@ -348,7 +360,9 @@ async function start(){
     part.scale.set(tier.width, tier.rise, tier.depth??tier.width);
     category.add(part);
   }
-  place(mesh(cave, rockWithFrost(0)), tiers[0], groups.cave);
+  const galleryLining = mesh(cave, rockWithFrost(0));
+  if (tiers[0].passage) galleryLining.geometry = refinePassageFaces(galleryLining.geometry);
+  place(galleryLining, tiers[0], groups.cave);
   const rockRoof = {
     height: (x: number, z: number) => sampleGrid(upper, x, z).y,
     clearance: surfaceRoof([surfaces.strip, surfaces.plateau, snow.cap]).triangleClearance,
@@ -356,6 +370,7 @@ async function start(){
   const wall = radialSurface([surfaces.underside]);
   const dressings: ReturnType<typeof buildMountainMasses>[] = [],
     sites: GroveSite[] = [];
+  let treeSupport:ReturnType<typeof walkingSurface> | undefined;
   const vault=form==='vault'?rangeVault(tiers,roof,stream('rock vault')):undefined;
   const summitTier=tiers.find(t=>t.name==='summit')??tiers[0];
   const peakSite={x:65,z:52}, peakWidth=stream('peak width').float(72,91);
@@ -368,6 +383,10 @@ async function start(){
     await frame();
     const parent = tiers.find(t=>t.name===tier.parent),
       child = tiers.find(t=>t.parent===tier.name);
+    if(form==='range' && !parent){
+      const ridge=mesh(summitRidge(tier,child,roof,tier===tiers[0]),material,undefined,'#626677');
+      const crown=new THREE.Group();ridge.name='crest';crown.add(ridge);place(crown,tier,groups.stone);
+    }
     const reserved = (x: number, z: number, r: number) => {
       if(reservedForUpper(tier,child,x,z,r))return true;
       if(peak && tier===summitTier && Math.hypot(x-peakSite.x,z-peakSite.z)<peakWidth+r)return true;
@@ -383,7 +402,8 @@ async function start(){
       tier.seed,
       {
         cave: i === 0,
-        arch: i === 0,
+        arch: i === 0 && !tier.passage,
+        openPass: !!tier.passage,
         reserved,
         supported: parent ? (x, z, r) => supportedSite(tier, parent, x, z, r) : undefined,
       },
@@ -394,15 +414,29 @@ async function start(){
     const outcrops = mesh(dressing.rocks, cliffMaterial);
     outcrops.geometry.setAttribute('rockFinish', new THREE.BufferAttribute(dressing.rocks.finish, 3));
     rocks.add(outcrops, mesh(dressing.snow, snowTopMaterial));
-    if(tier.passage)for(const o of rocks.children)if(o instanceof THREE.Mesh)o.geometry=refinePassageFaces(o.geometry);
+    if(i===0 && tier.passage){
+      for(const block of galleryBrow(tier.seed)){
+        for(const [shell,mat] of [[block.rock,cliffMaterial],[block.snow,snowTopMaterial]] as const){
+          const obj=mesh({positions:Float32Array.from(shell.points.flatMap(p=>p.toArray())),
+            indices:Uint32Array.from(shell.indices)},mat);
+          if(shell===block.rock)obj.geometry.setAttribute('rockFinish',new THREE.BufferAttribute(
+            Float32Array.from(block.clearance.flatMap(v=>[.07,.2,v])),3));
+          obj.name='gallery-brow';rocks.add(obj);
+        }
+      }
+    }
+    if(tier.passage)for(const o of rocks.children)if(o instanceof THREE.Mesh){
+      const cut = i === 0 ? cutGalleryDressing(o.geometry, galleryPlanes) : o.geometry;
+      o.geometry = refinePassageFaces(cut);
+    }
     place(rocks, tier, groups.rocks);
     if(tier.passage)rocks.add(passageStrata(tier.passage,tier.seed,cliffMaterial,snowTopMaterial));
     place(i === 0 ? baseStone : upperStone.clone(), tier, groups.stone);
     place(snowCover.clone(), tier, groups.snow);
     sites.push({
       seed: tier.seed ^ 941003,
-      density: tier.name === 'summit' ? .42 : .74,
-      heightFactor: tier.name === 'summit' ? .64 : parent ? .85 : 1,
+      density: tier.name === 'summit' ? .40 : .68,
+      heightFactor: (tier.name === 'summit' ? .64 : parent ? .85 : 1) * (tier.passage ? 2.45 : 1),
       outcrops: dressing.stoneFootprints,
       rootAt: (x, z, outside) => {
         if ((outside && (parent || (!adjusted && i>0))) || reserved(x, z, 5)) return;
@@ -411,7 +445,9 @@ async function start(){
         })) return;
         const p = worldPlan(tier, x, z);
         const y=roof(x,z);
-        return { ...p, y: outside?(ground?.floor(p.x,p.z)??0):tier.y+tier.rise*(tier.passage?.elevation(x,y,z)??y) };
+        const estimated=outside?valleyFloor(p.x,p.z):tier.y+tier.rise*(tier.passage?.elevation(x,y,z)??y);
+        const supported=treeSupport?treeSupport.below(p.x,p.z,estimated+4,estimated-15):estimated;
+        if(supported!==undefined)return {...p,y:supported};
       },
     });
   }
@@ -421,7 +457,12 @@ async function start(){
     groups.rocks.add(addLandform(vault.outcrops,'vault-buttresses'));
     groups.snow.add(mesh(vault.patchSnow,snowTopMaterial));
   }
-  const groves = await buildMountainGroves(sites,vault?.trees);
+  if(form==='range')treeSupport=walkingSurface([groups.stone,groups.rocks,groups.snow],[],valleyFloor);
+  const verges=treeSupport?tiers.filter(t=>!t.parent).map(t=>passMargin(t,treeSupport!)):[];
+  for(const verge of verges)groups.trees.add(verge.grass);
+  const woodland=ground?valleyWoods(tiers,valleyFloor):[];
+  const groves = await buildMountainGroves(sites,[...(vault?.trees??[]),...verges.flatMap(v=>v.trees),...woodland],form==='range');
+  treeSupport=undefined;
   groups.trees.add(groves);
   groups.trees.userData.count = groves.userData.count;
   const dressing = dressings[0];
@@ -487,12 +528,12 @@ async function start(){
       document.querySelector('nav')!.insertBefore(button,document.querySelector('#walk'));
     }
   }
-  const arch=dressing.arch!;
+  const arch=dressing.arch;
   function trailSpot(x:number,lift:number,tier=base) {
     const p=ascentSample(x), w=worldPlan(tier,x,p.z);
     return [w.x,tier.y+(tier.passage?.elevation(x,p.y,p.z)??p.y)*tier.rise+lift,w.z];
   }
-  views.arch = {eye:trailSpot(arch.x-84,13),target:trailSpot(arch.x+4,40),fov:60};
+  if(arch) views.arch = {eye:trailSpot(arch.x-84,13),target:trailSpot(arch.x+4,40),fov:60};
   const trailStation=base.passage?.benchX??-229;
   const passageBounds:THREE.Vector3[]=[];
   if(base.passage){
@@ -538,7 +579,7 @@ async function start(){
     const deck=mesh(bridge.collider,snowMaterial);deck.scale.setScalar(1/metres);extras.push(deck);
     for(const obj of bridge.group.children) if(obj instanceof THREE.Mesh && obj.name==='bank-sill') extras.push(obj);
   }
-  const surface=form==='range'?walkingSurface([groups.stone,groups.rocks,groups.cave,groups.snow],extras,ground?.floor):undefined;
+  const surface=form==='range'?walkingSurface([groups.stone,groups.rocks,groups.cave,groups.snow],extras,valleyFloor):undefined;
   const rope=surface?hangRangeRope(tiers,surface,groves.userData.trunks):undefined;
   const gallery=form==='range'?galleryRoute(base,(x,z)=>sampleGrid(source,x,z).y):undefined;
   if(rope){
@@ -588,6 +629,8 @@ async function start(){
     spawn:(name:string)=>WalkStart,label:string,diagnostics:Record<string,unknown>,passageBounds:THREE.Vector3[]=[],
     surface?:ReturnType<typeof walkingSurface>,rope?:RangeRope){
   let activeView='range', planFromAbove=false;
+  const miniature=form==='range'?valleyMiniature(outlinePoints,valleyFloor):undefined;
+  if(miniature){scene.add(miniature.group);views.district={eye:[],target:[],fov:32};}
   let model:ReturnType<typeof routeModel>|undefined;
   const modelBounds:THREE.Vector3[]=[];
   let trackBounds:THREE.Vector3[]=[];
@@ -602,6 +645,7 @@ async function start(){
     }
   }
   function frameRange(){
+    if(miniature)fit(views.district,new THREE.Vector3(-.84,.93,.64),miniature.points.concat(outlinePoints));
     if(passageBounds.length)fit(views.ascent,new THREE.Vector3(0,1,.17),passageBounds);
     fit(views.range,axis);
     if(views.model)fit(views.model,planFromAbove?new THREE.Vector3(0,1,.001):new THREE.Vector3(-.72,1.18,1.04),modelBounds.concat(trackBounds));
@@ -666,10 +710,21 @@ async function start(){
     walkingButton.setAttribute('aria-pressed','true');walkingButton.textContent='Выйти из прогулки';
     walkingButton.blur();renderer.domElement.style.cursor='grab';lookFromFoot();draw();
     if(rope && (activeView==='rope'||activeView==='ropeTop'))showHint('Подойдите к канату · E — взяться · W/S — подъём и спуск');
+    if(activeView==='ascent')showHint('WASD — идти · зажмите мышь для обзора · Esc — выйти из прогулки');
     if(activeView==='entrance' && form==='range')showHint('WASD · идите по светлому полу галереи до выхода на тропу');
     if(activeView==='bridge')showHint('W · перейдите по настилу на противоположный берег');
   }
   walkingButton.onclick=startWalk;
+  const quick=document.createElement('nav');
+  if(miniature && document.body.hasAttribute('data-miniature')){
+    quick.className='quick-views';quick.setAttribute('aria-label','Осмотр локации');
+    for(const [key,text] of [['district','Вся локация'],['model','Пути и высоты'],['onFoot','Пешком']]){
+      const b=document.createElement('button');b.textContent=text;b.dataset.quick=key;
+      b.onclick=()=>{document.querySelector('details')!.open=false;view(key==='onFoot'?'ascent':key);if(key==='onFoot')startWalk();};
+      quick.append(b);
+    }
+    document.body.append(quick);
+  }
   renderer.domElement.addEventListener('pointerdown',e=>{if(walking){dragging=true;renderer.domElement.setPointerCapture(e.pointerId);}});
   renderer.domElement.addEventListener('pointermove',e=>{
     if(!walking||!dragging)return;yaw-=e.movementX*.005;pitch=THREE.MathUtils.clamp(pitch-e.movementY*.005,-1.36,1.36);
@@ -677,7 +732,25 @@ async function start(){
   });
   renderer.domElement.addEventListener('pointerup',()=>dragging=false);
   let changingCamera=false;
-  function draw(){if(!changingCamera){const showModel=activeView==='model' && !walking;if(contours)contours.value=Number(showModel);renderer.render(scene,camera);model?.setVisible(showModel);model?.draw();}}
+  function draw(){if(!changingCamera){
+    const showModel=activeView==='model' && !walking;
+    const table=!!miniature && (activeView==='district'||showModel) && !walking;
+    if(miniature){
+      miniature.group.visible=table;renderer.clippingPlanes=table?miniature.planes:[];
+      sky.visible=!table;(scene.background as THREE.Color).set(table?'#e1e6e3':'#c1d5e4');
+      for(const b of quick.querySelectorAll('button')){
+        const pressed=walking?b.dataset.quick==='onFoot':activeView===b.dataset.quick;
+        b.setAttribute('aria-pressed',String(pressed));
+      }
+    }
+    if(contours)contours.value=Number(showModel);
+    if(form==='range' && scene.fog instanceof THREE.Fog){
+      const distance=walking?0:camera.position.distanceTo(controls.target);
+      scene.fog.near=table?Math.max(5000,distance*2):Math.max(580,distance*.98);
+      scene.fog.far=Math.max(4850,scene.fog.near+3400);
+    }
+    renderer.render(scene,camera);model?.setVisible(showModel);model?.draw();
+  }}
   function view(name:string){changingCamera=true;endWalk();activeView=name;const v=views[name];camera.position.fromArray(v.eye);controls.target.fromArray(v.target);camera.fov=v.fov||45;camera.updateProjectionMatrix();controls.update();changingCamera=false;draw();document.querySelectorAll<HTMLButtonElement>('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===name)));}
   controls.addEventListener('change',draw);document.querySelectorAll<HTMLButtonElement>('[data-view]').forEach(b=>b.onclick=()=>view(b.dataset.view!));
   document.querySelector<HTMLInputElement>('#snow')!.onchange=e=>{groups.snow.visible=(e.target as HTMLInputElement).checked;renderer.shadowMap.needsUpdate=true;draw();};document.querySelector<HTMLInputElement>('#rocks')!.onchange=e=>{groups.rocks.visible=(e.target as HTMLInputElement).checked;renderer.shadowMap.needsUpdate=true;draw();};
@@ -727,8 +800,15 @@ async function start(){
   }
   const initialView=new URLSearchParams(location.search).get('view');
   renderer.shadowMap.needsUpdate=true;
-  view(initialView && Object.hasOwn(views,initialView)?initialView:'range');
+  const walkIn = document.body.hasAttribute('data-walk-in') && !initialView && form === 'range';
+  const openMiniature=!!miniature && document.body.hasAttribute('data-miniature');
+  view(initialView && Object.hasOwn(views,initialView)?initialView:walkIn?'ascent':openMiniature?'district':'range');
   status.textContent='Сид '+rangeSeed+' · '+label;
+  if (walkIn) {
+    document.querySelector('details')!.open = false;
+    startWalk();
+  }
+  if(openMiniature)document.querySelector('details')!.open=false;
   (window as any).__mountain={...diagnostics,ready:true,rangeSeed,form,startWalk,endWalk,foot,walkSurface:()=>contact,
     renderer,scene,camera,controls,groups,view,views,state:()=>({view:activeView,ropeAttached:grip.attached,falling,walking,exposure:renderer.toneMappingExposure,
     fill:fill.intensity,snow:groups.snow.visible,rocks:groups.rocks.visible,snowStats:(diagnostics.snow as typeof snow|undefined)?.stats})};
